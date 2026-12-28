@@ -50,9 +50,15 @@ jobs:
         run: |
           pytest --cov=pywebguard --cov-report=term-missing --cov-report=html --cov-report=xml tests/
           echo "Coverage report generated in htmlcov/"
-          # Extract coverage and format as percentage
-          COVERAGE=$(cat coverage.xml | grep -o 'line-rate="[0-9.]*"' | cut -d'"' -f2)
-          COVERAGE_PCT=$(printf "%.1f" $(echo "$COVERAGE * 100" | bc))
+          # Extract the overall coverage from the root <coverage> element only.
+          # coverage.xml also has a line-rate attribute on every <package> and
+          # <class> element, so a naive grep over the whole file concatenates
+          # all of them instead of reading just the total.
+          COVERAGE_PCT=$(python3 -c "
+          import xml.etree.ElementTree as ET
+          root = ET.parse('coverage.xml').getroot()
+          print(f\"{float(root.get('line-rate')) * 100:.1f}\")
+          ")
           echo "coverage=$COVERAGE_PCT" >> $GITHUB_OUTPUT
           echo "Coverage: $COVERAGE_PCT%"
 
