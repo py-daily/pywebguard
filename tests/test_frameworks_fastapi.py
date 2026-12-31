@@ -241,6 +241,46 @@ class TestFastAPIGuard:
         assert "Rate limit exceeded" in response.json()["reason"]
 
     @pytest.mark.asyncio
+    async def test_rate_limiting_uses_x_forwarded_for(self, storage: AsyncRedisStorage):
+        """Rate-limit attribution must follow X-Forwarded-For, not the transport IP.
+
+        Regression test for #25: FastAPIGuard.dispatch() previously used
+        request.client.host directly, so two distinct clients behind the same
+        proxy (same transport IP, different X-Forwarded-For) were rate-limited
+        as if they were a single client.
+        """
+        app = FastAPI()
+        app.add_middleware(
+            FastAPIGuard,
+            config=GuardConfig(
+                rate_limit=RateLimitConfig(
+                    enabled=True,
+                    requests_per_minute=1,
+                    burst_size=0,
+                ),
+            ),
+            storage=storage,
+        )
+
+        @app.get("/")
+        async def root():
+            return {"message": "Hello World"}
+
+        client = TestClient(app, client=("127.0.0.1", 12345))
+
+        # Two different clients behind the same proxy (same transport IP),
+        # distinguished only by X-Forwarded-For.
+        response = client.get("/", headers={"X-Forwarded-For": "203.0.113.1"})
+        assert response.status_code == 200
+
+        response = client.get("/", headers={"X-Forwarded-For": "203.0.113.2"})
+        assert response.status_code == 200
+
+        # The first client making a second request should now be rate limited.
+        response = client.get("/", headers={"X-Forwarded-For": "203.0.113.1"})
+        assert response.status_code == 429
+
+    @pytest.mark.asyncio
     async def test_route_specific_rate_limiting(self, storage: AsyncRedisStorage):
         """Test route-specific rate limiting in FastAPI middleware using AsyncGuard."""
         app = FastAPI()
