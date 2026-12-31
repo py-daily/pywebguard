@@ -45,6 +45,7 @@ from pywebguard.utils.setup import (
     build_install_config,
     route_limits_to_list,
 )
+from pywebguard.utils.ip import get_real_ip
 
 
 class FastAPIGuard(BaseHTTPMiddleware):
@@ -198,7 +199,9 @@ class FastAPIGuard(BaseHTTPMiddleware):
         if not hasattr(request.app.state, "guard"):
             request.app.state.guard = self
 
-        client_ip = request.client.host
+        client_ip = get_real_ip(
+            request.headers, request.client.host if request.client else ""
+        )
         user_agent = request.headers.get("user-agent", "")
 
         # Handle CORS preflight requests
